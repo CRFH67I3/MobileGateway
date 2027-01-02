@@ -24,7 +24,9 @@ const (
 	linuxSDKVersionCN        = "6.25.0"
 	linuxDeviceTokenError    = "Turing SDK is only supported on desktop macOS and Windows (curre"
 	legacy279ClientVersionCN = "5.11.3"
-	legacy279CLIVersionCN    = "2.176.0"
+	legacy279CLIVersionCN       = "2.176.0"
+	legacy279CLIIdentityVersion = "2.168.2"
+	legacy279SDKVersionCN       = "6.25.0"
 )
 
 type diskUpstreamDeviceConfig struct {
@@ -83,8 +85,7 @@ func diskLegacy279CNClient(cfg diskUpstreamDeviceConfig, realm, profile string) 
 	if realm != "cn" {
 		return false
 	}
-	switch strings.ToLower(strings.TrimSpace(profile)) {
-	case "cli", "vscode":
+	if strings.EqualFold(strings.TrimSpace(profile), "vscode") {
 		return false
 	}
 	return normalizeClientPlatform(cfg.ClientPlatform) == "legacy_279"

@@ -162,7 +162,7 @@ func exchangeRefreshFull(parent context.Context, a refreshAccount, proxy string,
 	cnLinux := a.Realm == "cn" && strings.EqualFold(strings.TrimSpace(a.ClientPlatform), "linux") &&
 		!strings.EqualFold(strings.TrimSpace(a.Product), "cli") && !strings.EqualFold(strings.TrimSpace(a.Product), "vscode")
 	cnLegacy := a.Realm == "cn" && strings.EqualFold(strings.TrimSpace(a.ClientPlatform), "legacy_279") &&
-		!strings.EqualFold(strings.TrimSpace(a.Product), "cli") && !strings.EqualFold(strings.TrimSpace(a.Product), "vscode")
+		!strings.EqualFold(strings.TrimSpace(a.Product), "vscode")
 	var base, domain, origin, ua, source, lang, clientVer, clientProduct string
 	switch a.Realm {
 	case "cn":

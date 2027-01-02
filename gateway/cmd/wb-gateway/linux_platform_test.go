@@ -356,3 +356,98 @@ func TestDeviceTokenStrictGate(t *testing.T) {
 		t.Fatalf("static key must be exempt, got %q", reason)
 	}
 }
+
+func TestLegacy279ClientPlatformCoversCNCLI(t *testing.T) {
+	t.Setenv("WB_CN_CLIENT_PLATFORM", "")
+	t.Setenv("WB_CN_CHAT_UPSTREAM", "")
+	dir := t.TempDir()
+	doc := diskCredential{UID: "u-cli-leg", Realm: "cn", AccessToken: "cn-cli-tok"}
+	info := diskAccountDetails{
+		Product:     "cli",
+		DeviceToken: "v3:should-be-omitted-cli-legacy",
+	}
+	opts := &diskAccountOptions{
+		AccountsDir: dir,
+		Upstream: diskUpstreamDeviceConfig{
+			ClientPlatform:    "legacy_279",
+			DeviceToken:       "v3:should-be-omitted-global",
+			DeviceTokenStrict: true,
+		},
+	}
+	realm, _, h, profile, ok := diskIdentity(doc, info, opts)
+	if !ok || realm != "cn" {
+		t.Fatalf("diskIdentity failed for CN legacy_279 cli: ok=%v realm=%q", ok, realm)
+	}
+	if profile != "cli_legacy_279" {
+		t.Fatalf("profile=%q want cli_legacy_279", profile)
+	}
+	if h["X-IDE-Version"] != "2.168.2" {
+		t.Errorf("X-IDE-Version=%q want 2.168.2", h["X-IDE-Version"])
+	}
+	if h["User-Agent"] != "CLI/2.168.2 CodeBuddy/2.168.2" {
+		t.Errorf("User-Agent=%q", h["User-Agent"])
+	}
+	if h["x-stainless-package-version"] != "6.25.0" {
+		t.Errorf("x-stainless-package-version=%q want 6.25.0", h["x-stainless-package-version"])
+	}
+	if h["X-Domain"] != "copilot.tencent.com" {
+		t.Errorf("X-Domain=%q want copilot.tencent.com", h["X-Domain"])
+	}
+	for _, absent := range []string{"X-Agent-Core", "X-Device-Token", "X-Device-Token-Error"} {
+		if _, exists := h[absent]; exists {
+			t.Errorf("%s should be absent in CLI legacy_279 mode, got %q", absent, h[absent])
+		}
+	}
+	if reason := diskDeviceTokenGateBlock(dir, opts.Upstream, "cn", "cli", "u-cli-leg", "", "", "Bearer tok"); reason != "" {
+		t.Fatalf("CLI legacy_279 must be exempt from strict gate, got %q", reason)
+	}
+	plan, err := deepProtocol("chat", map[string]any{"messages": []any{map[string]any{"role": "user", "content": "hi"}}}, "deepseek-v4.1-flash", "")
+	if err != nil {
+		t.Fatalf("deepProtocol failed: %v", err)
+	}
+	if err := prepareDeepWire(&plan, h, profile, "deepseek-v4.1-flash"); err != nil {
+		t.Fatalf("prepareDeepWire failed: %v", err)
+	}
+	if plan.Upstream.Encoding != "gzip" {
+		t.Fatalf("CLI legacy_279 should keep gzip encoding, got %q", plan.Upstream.Encoding)
+	}
+	raw := string(plan.Upstream.RawBody)
+	if !strings.Contains(raw, `"cache_retention":"long"`) || strings.Contains(raw, "extra_vars") {
+		t.Fatalf("unexpected CLI legacy_279 body: %s", raw)
+	}
+	if plan.Upstream.Headers["X-B3-ParentSpanId"] == "" {
+		t.Fatalf("CLI legacy_279 should keep X-B3-ParentSpanId")
+	}
+
+	claimsRaw, _ := json.Marshal(map[string]any{
+		"sub": "u-cli-leg",
+		"iss": "https://copilot.tencent.com/auth/realms/copilot",
+		"exp": time.Now().Add(time.Hour).Unix(),
+	})
+	mockJWT := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none"}`)) + "." +
+		base64.RawURLEncoding.EncodeToString(claimsRaw) + ".sig"
+	var captured *http.Request
+	tr := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		captured = req.Clone(req.Context())
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"code":0,"data":{"accessToken":"` + mockJWT + `","refreshToken":"new-rt"}}`)),
+		}, nil
+	})
+	if _, _, _, err := exchangeRefresh(context.Background(), refreshAccount{
+		UID:            "u-cli-leg",
+		Realm:          "cn",
+		Product:        "cli",
+		ClientPlatform: "legacy_279",
+		AccessToken:    "old-at",
+		RefreshToken:   "rt-1",
+		DeviceToken:    "v3:must-not-send",
+	}, "", tr); err != nil {
+		t.Fatalf("exchangeRefresh failed: %v", err)
+	}
+	if captured.Header.Get("User-Agent") != "WorkBuddy/5.11.3" || captured.Header.Get("X-Domain") != "copilot.tencent.com" || captured.Header.Get("X-Device-Token") != "" {
+		t.Fatalf("unexpected CLI legacy_279 refresh headers: ua=%q domain=%q dt=%q",
+			captured.Header.Get("User-Agent"), captured.Header.Get("X-Domain"), captured.Header.Get("X-Device-Token"))
+	}
+}

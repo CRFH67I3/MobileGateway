@@ -274,15 +274,29 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 			h["X-CodeBuddy-Request"] = "1"
 		}
 	case "cli":
-		profile = "cli"
-		cliVer := identityVersion(opts, "cli", "2.192.0")
-		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "CLI", "CLI", cliVer
-		h["User-Agent"] = "CLI/" + cliVer + " CodeBuddy/" + cliVer
-		h["X-Agent-Runtime"] = "other"
-		h["X-Agent-Core"] = "agent-cli"
-		h["X-Private-Data"] = "false"
-		if info.EnterpriseID != "" {
-			h["X-Private-Data"] = "true"
+		cnLegacy = diskLegacy279CNClient(opts.Upstream, realm, "cli")
+		if cnLegacy {
+			profile = "cli_legacy_279"
+			h["X-Domain"] = "copilot.tencent.com"
+			cliVer := identityVersion(opts, "cli", legacy279CLIIdentityVersion)
+			h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "CLI", "CLI", cliVer
+			h["User-Agent"] = "CLI/" + cliVer + " CodeBuddy/" + cliVer
+			h["X-Agent-Runtime"] = "other"
+			h["X-Private-Data"] = "false"
+			if info.EnterpriseID != "" {
+				h["X-Private-Data"] = "true"
+			}
+		} else {
+			profile = "cli"
+			cliVer := identityVersion(opts, "cli", "2.192.0")
+			h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "CLI", "CLI", cliVer
+			h["User-Agent"] = "CLI/" + cliVer + " CodeBuddy/" + cliVer
+			h["X-Agent-Runtime"] = "other"
+			h["X-Agent-Core"] = "agent-cli"
+			h["X-Private-Data"] = "false"
+			if info.EnterpriseID != "" {
+				h["X-Private-Data"] = "true"
+			}
 		}
 	case "vscode":
 		profile = "vscode"
@@ -300,7 +314,7 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		h["X-Agent-Purpose"] = "conversation"
 		h["X-Root-Request-ID"] = turn
 	}
-	if profile == "cli" || profile == "desktop_compat" || cnLinux {
+	if profile == "cli" || profile == "cli_legacy_279" || profile == "desktop_compat" || cnLinux {
 		h["x-stainless-lang"] = "js"
 		h["x-stainless-package-version"] = identityVersion(opts, "sdk", "7.39.0")
 		h["x-stainless-os"] = identityOS()
@@ -308,8 +322,11 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		h["x-stainless-runtime"] = "node"
 		h["x-stainless-runtime-version"] = identityNodeVersion(opts)
 		h["x-stainless-retry-count"] = "0"
-		if profile == "cli" {
+		if profile == "cli" || profile == "cli_legacy_279" {
 			h["x-stainless-timeout"] = "1200"
+		}
+		if profile == "cli_legacy_279" {
+			h["x-stainless-package-version"] = identityVersion(opts, "sdk", legacy279SDKVersionCN)
 		}
 		if cnLinux {
 			h["x-stainless-os"] = "Linux"

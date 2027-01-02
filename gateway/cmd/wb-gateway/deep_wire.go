@@ -68,14 +68,14 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 	h["Accept"] = "text/event-stream"
 	applyDeepTraceHeaders(h, profile)
 	u.Headers = h
-	if profile == "" || profile == "cli" || profile == "desktop_compat" {
+	if profile == "" || profile == "cli" || profile == "cli_legacy_279" || profile == "desktop_compat" {
 		var data map[string]any
 		dec := json.NewDecoder(bytes.NewReader(u.Body))
 		dec.UseNumber()
 		if err := dec.Decode(&data); err != nil {
 			return err
 		}
-		if profile == "cli" {
+		if profile == "cli" || profile == "cli_legacy_279" {
 			for _, key := range []string{"metadata", "conversation_id", "previous_response_id", "store", "prompt_cache_retention"} {
 				delete(data, key)
 			}
@@ -100,24 +100,26 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 				break
 			}
 		}
-		cliVer := "2.185.0"
-		if profile == "cli" {
-			if ideVer != "" {
-				cliVer = ideVer
-			} else {
-				cliVer = "2.192.0"
+		if profile != "cli_legacy_279" {
+			cliVer := "2.185.0"
+			if profile == "cli" {
+				if ideVer != "" {
+					cliVer = ideVer
+				} else {
+					cliVer = "2.192.0"
+				}
+			} else if strings.Contains(uaHdr, "CLI/"+linuxCLIVersionCN) || clientVerHdr == linuxClientVersionCN {
+				cliVer = linuxCLIVersionCN
 			}
-		} else if strings.Contains(uaHdr, "CLI/"+linuxCLIVersionCN) || clientVerHdr == linuxClientVersionCN {
-			cliVer = linuxCLIVersionCN
+			convForWin := newConv
+			if convForWin == "" {
+				convForWin = oldConv
+			}
+			if convForWin == "" {
+				convForWin = turn
+			}
+			injectDeepClientExtras(data, cliVer, convForWin)
 		}
-		convForWin := newConv
-		if convForWin == "" {
-			convForWin = oldConv
-		}
-		if convForWin == "" {
-			convForWin = turn
-		}
-		injectDeepClientExtras(data, cliVer, convForWin)
 		raw, err := json.Marshal(data)
 		if err != nil {
 			return err
@@ -125,7 +127,7 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 		u.Body = raw
 	}
 	u.RawBody = u.Body
-	if profile == "cli" || profile == "vscode" || profile == "desktop_compat" || (profile != "legacy_279" && u.Headers["X-Client-Platform"] == "linux") {
+	if profile == "cli" || profile == "cli_legacy_279" || profile == "vscode" || profile == "desktop_compat" || (profile != "legacy_279" && u.Headers["X-Client-Platform"] == "linux") {
 		gz, err := gzipBytes(u.Body)
 		if err != nil {
 			return err
@@ -280,7 +282,7 @@ func applyDeepTraceHeaders(h map[string]string, profile string) {
 		h["traceparent"] = "00-" + trace + "-" + span + "-01"
 		h["b3"] = trace + "-" + span + "-1"
 		delete(h, "X-B3-ParentSpanId")
-	case "cli", "desktop_compat":
+	case "cli", "cli_legacy_279", "desktop_compat":
 		parent := newChatID("", 8)
 		h["X-B3-ParentSpanId"] = parent
 		h["traceparent"] = "00-" + trace + "-" + span + "-01"
